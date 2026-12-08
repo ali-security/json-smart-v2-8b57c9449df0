@@ -1,6 +1,28 @@
 language: java
-jdk:
-  - oraclejdk11
-  - oraclejdk8
-  - oraclejdk7
-  
+# Upstream legs were oraclejdk11 / oraclejdk8 / oraclejdk7. Travis no longer
+# provisions Oracle JDKs, so each leg downloads the matching Eclipse Temurin
+# build instead. The JDK 7 leg is dropped: the poms compile with
+# source/target 1.8 and junit-jupiter 5.7, neither of which JDK 7 can run.
+# There is no root pom.xml, so Travis's Maven auto-detection does not fire;
+# the script runs each module's own pom explicitly.
+env:
+  - SEAL_JDK=11
+  - SEAL_JDK=8
+before_install:
+  - mkdir -p "$HOME/seal-jdk"
+  - curl -fsSL "https://api.adoptium.net/v3/binary/latest/${SEAL_JDK}/ga/linux/x64/jdk/hotspot/normal/eclipse" | tar -xz -C "$HOME/seal-jdk" --strip-components=1
+  - export JAVA_HOME="$HOME/seal-jdk"
+  - export PATH="$JAVA_HOME/bin:$PATH"
+  - java -version
+  - mvn -version
+install: true
+script:
+  - mvn -B -e --no-transfer-progress -f accessors-smart/pom.xml clean test
+  - mvn -B -e --no-transfer-progress -f json-smart/pom.xml clean test
+  # Surefire prints only a skip count; list each skipped test with its reason.
+  - |
+    echo "=== Skipped tests (from surefire XML reports) ==="
+    for f in accessors-smart/target/surefire-reports/TEST-*.xml json-smart/target/surefire-reports/TEST-*.xml; do
+      awk '/<testcase /{match($0,/ name="[^"]*"/);n=substr($0,RSTART+7,RLENGTH-8);match($0,/ classname="[^"]*"/);c=substr($0,RSTART+12,RLENGTH-13)} /<skipped/{s=$0;sub(/.*<skipped( message=)?/,"",s);sub(/\/?>.*/,"",s);print "SKIPPED " c "." n " -- reason: " s}' "$f"
+    done
+    echo "=== End of skipped tests ==="
